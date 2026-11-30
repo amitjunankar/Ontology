@@ -1,0 +1,174 @@
+version: "0.3.0.dev0"
+name: fibo_enterprise_banking
+description: "FIBO-aligned enterprise banking semantic model covering Financial Products, Loans, Mortgages, Commercial Loans, and Deposit Accounts."
+
+ai_context:
+  instructions: "Use this semantic model for enterprise banking analytics, credit risk, LTV calculations, and regulatory reporting."
+
+datasets:
+  - name: FinancialProduct
+    source: edw.core.EDW_PROD_MASTER
+    description: "Core banking products offered to retail and corporate clients, governed under enterprise data standards."
+    ai_context:
+      instructions: "Every active product must have a unique Product_ID and valid regulatory classification."
+      docs:
+        - "Enterprise Product Taxonomy v2.4"
+      nl2sql_examples:
+        - "Show total active financial products by business line"
+    fields:
+      - name: product_id
+        expression:
+          sql: prod_id
+        dimension:
+          is_primary_key: true
+      - name: business_line
+        expression:
+          sql: biz_line_cd
+        dimension: {}
+    metrics:
+      - name: active_product_count
+        expression:
+          sql: "COUNT(DISTINCT prod_id)"
+
+  - name: Loan
+    source: edw.lending.CORE_LOAN_MASTER
+    description: "Credit facility where a lender provides principal funds to a borrower under agreed repayment and interest terms."
+    ai_context:
+      instructions: "Loan-to-Value (LTV) = Principal Balance / Appraised Collateral Value. Delinquency triggers at 30 days past due."
+      docs:
+        - "Basel III Credit Risk Framework"
+        - "FIBO Loan Domain Spec"
+      nl2sql_examples:
+        - "Calculate total outstanding principal for active loans"
+        - "List loans with LTV ratio above 80%"
+    fields:
+      - name: loan_id
+        expression:
+          sql: loan_id
+        dimension:
+          is_primary_key: true
+      - name: product_id
+        expression:
+          sql: prod_id
+        dimension: {}
+      - name: origination_date
+        expression:
+          sql: orig_dt
+        dimension:
+          is_time: true
+    metrics:
+      - name: total_outstanding_principal
+        expression:
+          sql: "SUM(principal_bal_amt)"
+      - name: avg_ltv_ratio
+        expression:
+          sql: "AVG(principal_bal_amt / NULLIF(collateral_val_amt, 0))"
+
+  - name: MortgageLoan
+    source: edw.lending.MTG_CONTRACT_FACT
+    description: "Loan secured by real estate collateral, subject to residential or commercial property valuation rules."
+    ai_context:
+      instructions: "Requires registered lien on underlying real property."
+      docs:
+        - "EU Mortgage Credit Directive (MCD)"
+      nl2sql_examples:
+        - "Find average mortgage interest rate by region for Q4"
+    fields:
+      - name: mortgage_id
+        expression:
+          sql: mtg_id
+        dimension:
+          is_primary_key: true
+      - name: loan_id
+        expression:
+          sql: loan_id
+        dimension: {}
+      - name: region
+        expression:
+          sql: prop_region_cd
+        dimension: {}
+    metrics:
+      - name: avg_mortgage_rate
+        expression:
+          sql: "AVG(interest_rate_pct)"
+
+  - name: CommercialLoan
+    source: edw.lending.CORP_FACILITY_FACT
+    description: "Debt-based funding arrangement between a business entity and the bank for working capital or capital expenditure."
+    ai_context:
+      instructions: "Requires annual audited financial statements and internal PD/LGD rating."
+      docs:
+        - "Corporate Credit Policy 2026"
+      nl2sql_examples:
+        - "Top 10 corporate borrowers by total credit exposure"
+    fields:
+      - name: facility_id
+        expression:
+          sql: fac_id
+        dimension:
+          is_primary_key: true
+      - name: loan_id
+        expression:
+          sql: loan_id
+        dimension: {}
+      - name: borrower_rating
+        expression:
+          sql: pd_lgd_rating
+        dimension: {}
+    metrics:
+      - name: total_credit_exposure
+        expression:
+          sql: "SUM(committed_exposure_amt)"
+
+  - name: DepositAccount
+    source: edw.deposits.DEP_ACCOUNT_MASTER
+    description: "Customer account holding funds with the bank, allowing deposits and withdrawals under regulatory liquidity rules."
+    ai_context:
+      instructions: "Balances insured up to statutory deposit guarantee threshold."
+      docs:
+        - "Liquidity Coverage Ratio (LCR) Guidelines"
+      nl2sql_examples:
+        - "Total retail deposit balances grouped by currency"
+    fields:
+      - name: account_id
+        expression:
+          sql: acct_id
+        dimension:
+          is_primary_key: true
+      - name: product_id
+        expression:
+          sql: prod_id
+        dimension: {}
+      - name: currency
+        expression:
+          sql: ccy_cd
+        dimension: {}
+    metrics:
+      - name: total_deposit_balance
+        expression:
+          sql: "SUM(daily_bal_amt)"
+
+relationships:
+  - name: loan_is_financial_product
+    from: Loan
+    to: FinancialProduct
+    from_columns: ["product_id"]
+    to_columns: ["product_id"]
+
+  - name: deposit_is_financial_product
+    from: DepositAccount
+    to: FinancialProduct
+    from_columns: ["product_id"]
+    to_columns: ["product_id"]
+
+  - name: mortgage_is_loan
+    from: MortgageLoan
+    to: Loan
+    from_columns: ["loan_id"]
+    to_columns: ["loan_id"]
+
+  - name: commercial_is_loan
+    from: CommercialLoan
+    to: Loan
+    from_columns: ["loan_id"]
+    to_columns: ["loan_id"]

@@ -1,0 +1,48 @@
+@prefix sh:      <http://www.w3.org/ns/shacl#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix ent:     <https://ontology.yourbank.com/core/> .
+
+ent:EnterpriseClassGovernanceShape a sh:NodeShape ;
+    sh:targetClass owl:Class ;
+
+    # Rule 1a: Mandatory rdfs:label
+    sh:property [
+        sh:path rdfs:label ;
+        sh:minCount 1 ;
+        sh:message "Rule 1 Violation: Every promoted OWL class must have an rdfs:label." ;
+    ] ;
+
+    # Rule 1b: Substantive skos:definition (min length 20)
+    sh:property [
+        sh:path skos:definition ;
+        sh:minCount 1 ;
+        sh:minLength 20 ;
+        sh:message "Rule 1 Violation: Every promoted OWL class must have a substantive skos:definition (at least 20 characters)." ;
+    ] ;
+
+    # Rule 2: Mandatory Provenance
+    sh:property [
+        sh:path dcterms:source ;
+        sh:minCount 1 ;
+        sh:message "Rule 2 Violation: Missing mandatory dcterms:source provenance (Confluence URL or eLDM Entity ID)." ;
+    ] ;
+
+    # Rule 3: No Orphan Classes
+    sh:property [
+        sh:path rdfs:subClassOf ;
+        sh:minCount 1 ;
+        sh:message "Rule 3 Violation: Orphan class detected. Must declare rdfs:subClassOf anchored to FIBO or Enterprise Core." ;
+    ] ;
+
+    # Rule 4: Block direct edits/forking inside official EDM Council FIBO namespace
+    sh:sparql [
+        sh:message "Rule 4 Violation: Direct creation or modification inside official FIBO namespace (https://spec.edmcouncil.org/fibo/) is prohibited. Extend in ent: namespace instead." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER(STRSTARTS(STR($this), "https://spec.edmcouncil.org/fibo/"))
+            }
+        """ ;
+    ] .

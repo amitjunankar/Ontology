@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Business Knowledge Graph — Ontology & Apache Ossie Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .tree ul {
+      padding-top: 24px;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+    }
+    .tree li {
+      list-style-type: none;
+      position: relative;
+      padding: 24px 8px 0 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .tree li::before, .tree li::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      right: 50%;
+      border-top: 2px solid #cbd5e1;
+      width: 50%;
+      height: 24px;
+    }
+    .tree li::after {
+      right: auto;
+      left: 50%;
+      border-left: 2px solid #cbd5e1;
+    }
+    .tree li:only-child::after, .tree li:only-child::before { display: none; }
+    .tree li:only-child { padding-top: 0; }
+    .tree li:first-child::before, .tree li:last-child::after { border: 0 none; }
+    .tree li:last-child::before { border-right: 2px solid #cbd5e1; border-radius: 0 6px 0 0; }
+    .tree li:first-child::after { border-radius: 6px 0 0 0; }
+    .tree ul ul::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      border-left: 2px solid #cbd5e1;
+      width: 0;
+      height: 24px;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between shrink-0 gap-4">
+    <div>
+      <h1 id="ontology-title" class="text-lg font-bold text-slate-900">Business Knowledge Graph</h1>
+      <p class="text-xs text-slate-500">Semantic Layer & Apache Ossie (YAML) Visualizer</p>
+    </div>
+
+    <div class="flex items-center gap-2 flex-wrap">
+      <!-- Pending Approvals Quick Filter -->
+      <button id="btn-pending-filter" onclick="togglePendingFilter()"
+              class="hidden px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold flex items-center gap-1.5 transition">
+        <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+        <span id="pending-total-label">0 Pending</span>
+      </button>
+
+      <!-- Add New Concept -->
+      <button onclick="openConceptModal('create')"
+              class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition">
+        + New Concept
+      </button>
+
+      <!-- Search & Filter -->
+      <button id="btn-open-search" onclick="openSearchModal()"
+              class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm flex items-center gap-2 transition">
+        <span>Search & Filter</span>
+        <span id="filter-count-badge" class="hidden text-[10px] bg-blue-600 text-white px-1.5 py-0.5 rounded-full font-bold"></span>
+        <kbd class="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded border border-slate-200">Ctrl+K</kbd>
+      </button>
+
+      <!-- Separate Multi-File Uploads: TTL/OWL vs Apache Ossie -->
+      <input type="file" id="ttl-upload" accept=".ttl,.owl,.rdf" multiple class="hidden" onchange="handleMultiFileUpload(event, '/api/upload/ttl', 'TTL / OWL')" />
+      <button onclick="document.getElementById('ttl-upload').click()"
+              title="Upload one or more .ttl, .owl, or .rdf ontology files"
+              class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">
+        Upload TTL / OWL
+      </button>
+
+      <input type="file" id="ossie-upload" accept=".yaml,.yml" multiple class="hidden" onchange="handleMultiFileUpload(event, '/api/upload/ossie', 'Apache Ossie')" />
+      <button onclick="document.getElementById('ossie-upload').click()"
+              title="Upload one or more Apache Ossie .yaml / .yml semantic model files"
+              class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition">
+        Upload Apache Ossie
+      </button>
+
+      <!-- Expand / Collapse All -->
+      <div class="inline-flex rounded-lg border border-slate-200 bg-white text-xs font-medium overflow-hidden">
+        <button onclick="expandAll()" class="px-2.5 py-1.5 hover:bg-slate-100 text-slate-600 border-r border-slate-200">Expand All</button>
+        <button onclick="collapseAll()" class="px-2.5 py-1.5 hover:bg-slate-100 text-slate-600">Collapse All</button>
+      </div>
+
+      <!-- View Switcher -->
+      <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1 text-xs font-medium">
+        <button id="btn-graph-view" onclick="switchView('graph')" class="px-3 py-1.5 rounded-md bg-white shadow text-blue-700">Graph</button>
+        <button id="btn-list-view" onclick="switchView('list')" class="px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900">Glossary</button>
+        <button id="btn-props-view" onclick="switchView('properties')" class="px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900">Properties</button>
+      </div>
+
+      <!-- Hide / Show Sidebar Toggle -->
+      <button id="btn-toggle-sidebar" onclick="toggleSidebar()" title="Toggle Inspector Sidebar (Ctrl+B)"
+              class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-sm transition">
+        Hide Sidebar
+      </button>
+    </div>
+  </header>
+
+  <!-- Active Filter Status Bar -->
+  <div id="active-filter-bar" class="hidden bg-blue-50 border-b border-blue-200 px-6 py-2 flex items-center justify-between text-xs shrink-0">
+    <div class="flex items-center gap-2 text-blue-900">
+      <span class="font-bold uppercase tracking-wider text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded">Filtered View</span>
+      <span id="active-filter-summary" class="font-medium"></span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button onclick="openSearchModal()" class="text-blue-700 hover:underline font-semibold">Modify Filter</button>
+      <button onclick="clearAllFilters()" class="px-2.5 py-1 rounded bg-white border border-blue-200 text-blue-700 hover:bg-blue-100 font-semibold">Clear Filter</button>
+    </div>
+  </div>
+
+  <!-- Error / Status Banners -->
+  <div id="error-banner" class="hidden bg-red-50 border-b border-red-200 text-red-700 px-6 py-2 text-xs font-medium"></div>
+  <div id="toast-banner" class="hidden bg-emerald-50 border-b border-emerald-200 text-emerald-800 px-6 py-2 text-xs font-semibold"></div>
+
+  <!-- Main Workspace -->
+  <div class="flex flex-1 overflow-hidden">
+    <div class="relative flex-1 flex overflow-hidden">
+      <main id="canvas-scroll" class="flex-1 overflow-auto p-8 bg-gradient-to-br from-slate-50 to-blue-50/40">
+        <div id="graph-zoom-wrapper" class="inline-block min-w-full">
+          <div id="graph-container" class="tree flex justify-center min-w-max transition-transform duration-150 ease-out" style="transform-origin: top left;"></div>
+        </div>
+        <div id="list-container" class="hidden max-w-4xl mx-auto space-y-3"></div>
+        <div id="properties-container" class="hidden max-w-6xl mx-auto"></div>
+      </main>
+
+      <!-- Floating Show Sidebar Button (visible when sidebar is hidden) -->
+      <button id="floating-show-sidebar" onclick="toggleSidebar(true)" title="Show Inspector Sidebar (Ctrl+B)"
+              class="hidden absolute top-4 right-5 z-20 px-3 py-1.5 rounded-xl bg-white/95 backdrop-blur border border-slate-200 shadow-lg hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-semibold transition">
+        « Show Sidebar
+      </button>
+
+      <!-- Floating Zoom Controls (Graph View Only) -->
+      <div id="zoom-controls" class="absolute bottom-5 right-5 z-20 flex items-center gap-1 bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-lg px-2 py-1.5 text-xs font-semibold text-slate-700">
+        <button onclick="zoomOut()" title="Zoom Out (Ctrl + -)" class="w-7 h-7 rounded-lg hover:bg-slate-100 flex items-center justify-center text-base leading-none">−</button>
+        <button id="zoom-label" onclick="resetZoom()" title="Reset Zoom to 100%" class="px-2 py-1 rounded-lg hover:bg-slate-100 font-mono text-[11px] min-w-[3.2rem] text-center">100%</button>
+        <button onclick="zoomIn()" title="Zoom In (Ctrl + +)" class="w-7 h-7 rounded-lg hover:bg-slate-100 flex items-center justify-center text-base leading-none">+</button>
+        <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+        <button onclick="fitGraphToView()" title="Fit Graph to Screen" class="px-2 py-1 rounded-lg hover:bg-blue-50 hover:text-blue-700 text-[11px]">Fit</button>
+      </div>
+    </div>
+
+    <!-- Right-Hand Inspector Drawer -->
+    <aside id="inspector" class="w-[27rem] bg-white border-l border-slate-200 p-6 overflow-y-auto shrink-0 shadow-sm transition-all">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Concept Inspector</span>
+        <button onclick="toggleSidebar(false)" title="Hide Sidebar (Ctrl+B)"
+                class="text-[11px] font-semibold text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded hover:bg-slate-100 transition">
+          Hide »
+        </button>
+      </div>
+      <div id="inspector-empty" class="text-center text-slate-400 mt-20 text-sm">
+        Select a concept card to inspect, edit, or approve concepts, mapped tables, NL/SQL examples, and business rules.
+      </div>
+      <div id="inspector-content" class="hidden space-y-5">
+        <!-- Concept Header & Governance Controls -->
+        <div class="border-b border-slate-100 pb-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-blue-600">Selected Concept</span>
+            <span id="ins-concept-status" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"></span>
+          </div>
+          <h2 id="ins-title" class="text-xl font-bold text-slate-900 mt-1"></h2>
+          <p id="ins-desc" class="text-sm text-slate-600 mt-2 leading-relaxed"></p>
+          <p id="ins-audit" class="text-[11px] text-slate-400 mt-2"></p>
+
+          <div class="flex items-center gap-2 mt-3 flex-wrap">
+            <button onclick="openConceptModal('edit')"
+                    class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+              Edit Concept
+            </button>
+            <button onclick="openConceptModal('child')"
+                    class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+              + Add Child
+            </button>
+            <button id="btn-approve-concept" onclick="approveSelectedConcept(false)"
+                    class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+              Approve Concept
+            </button>
+            <button id="btn-approve-all" onclick="approveSelectedConcept(true)"
+                    class="hidden px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+              Approve All Pending
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Summary -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-slate-100 rounded-lg p-3 text-center">
+            <div id="ins-kpi-tables" class="text-xl font-bold text-slate-800">0</div>
+            <div class="text-[11px] text-slate-500">Tables / Views</div>
+          </div>
+          <div class="bg-emerald-50 rounded-lg p-3 text-center">
+            <div id="ins-kpi-sql" class="text-xl font-bold text-emerald-700">0</div>
+            <div class="text-[11px] text-emerald-600">NL/SQL Examples</div>
+          </div>
+        </div>
+
+        <!-- Mapped Tables / Views (Add / Edit / Approve / Delete) -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600">Mapped Tables / Views</h3>
+            <button onclick="toggleAddForm('tables')" class="text-[11px] font-semibold text-blue-600 hover:text-blue-800">+ Add</button>
+          </div>
+          <div id="add-form-tables" class="hidden mb-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+            <input id="add-input-tables" type="text" placeholder="e.g., EDW_LOAN_EXPOSURE_V"
+                   onkeydown="if(event.key==='Enter'){submitNewItem('tables');}"
+                   class="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded outline-none focus:border-blue-500" />
+            <div class="flex justify-end gap-1.5">
+              <button onclick="toggleAddForm('tables', false)" class="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700">Cancel</button>
+              <button onclick="submitNewItem('tables')" class="px-2.5 py-1 text-[11px] font-semibold bg-blue-600 text-white rounded hover:bg-blue-700">Save Draft</button>
+            </div>
+          </div>
+          <ul id="ins-tables" class="space-y-1.5 text-xs font-mono"></ul>
+        </div>
+
+        <!-- NL/SQL Examples (Add / Edit / Approve / Delete) -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-700">NL/SQL Examples</h3>
+            <button onclick="toggleAddForm('nl2sql')" class="text-[11px] font-semibold text-blue-600 hover:text-blue-800">+ Add</button>
+          </div>
+          <div id="add-form-nl2sql" class="hidden mb-2 p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200 space-y-2">
+            <textarea id="add-input-nl2sql" rows="2" placeholder="e.g., Show delinquent loans grouped by region"
+                      class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded outline-none focus:border-blue-500"></textarea>
+            <div class="flex justify-end gap-1.5">
+              <button onclick="toggleAddForm('nl2sql', false)" class="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700">Cancel</button>
+              <button onclick="submitNewItem('nl2sql')" class="px-2.5 py-1 text-[11px] font-semibold bg-blue-600 text-white rounded hover:bg-blue-700">Save Draft</button>
+            </div>
+          </div>
+          <ul id="ins-sql" class="space-y-1.5 text-xs text-slate-700"></ul>
+        </div>
+
+        <!-- Business Rules (Add / Edit / Approve / Delete) -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-700">Business Rules</h3>
+            <button onclick="toggleAddForm('rules')" class="text-[11px] font-semibold text-blue-600 hover:text-blue-800">+ Add</button>
+          </div>
+          <div id="add-form-rules" class="hidden mb-2 p-2.5 rounded-lg bg-sky-50/50 border border-sky-200 space-y-2">
+            <textarea id="add-input-rules" rows="2" placeholder="e.g., LTV must not exceed 85% without credit committee sign-off."
+                      class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded outline-none focus:border-blue-500"></textarea>
+            <div class="flex justify-end gap-1.5">
+              <button onclick="toggleAddForm('rules', false)" class="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700">Cancel</button>
+              <button onclick="submitNewItem('rules')" class="px-2.5 py-1 text-[11px] font-semibold bg-blue-600 text-white rounded hover:bg-blue-700">Save Draft</button>
+            </div>
+          </div>
+          <ul id="ins-rules" class="space-y-1.5 text-xs text-slate-700"></ul>
+        </div>
+
+        <!-- Generated OWL Descriptions: Own & Inherited -->
+        <div class="rounded-xl border border-blue-100 bg-blue-50/40 p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-blue-800">Generated Descriptions</h3>
+            <span id="ins-desc-count" class="text-[10px] font-semibold bg-white text-blue-700 px-2 py-0.5 rounded-full border border-blue-200"></span>
+          </div>
+          <div>
+            <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">Own Descriptions</h4>
+            <ul id="ins-own-descs" class="space-y-1.5 text-xs text-slate-800"></ul>
+          </div>
+          <div>
+            <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">Inherited Descriptions</h4>
+            <div id="ins-inherited-descs" class="space-y-2 text-xs text-slate-700"></div>
+          </div>
+        </div>
+
+        <!-- OWL Properties -->
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-600 mb-2">Object Properties (Relationships)</h3>
+          <ul id="ins-obj-props" class="space-y-1.5 text-xs text-slate-700"></ul>
+        </div>
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-amber-600 mb-2">Data Properties (Attributes)</h3>
+          <ul id="ins-data-props" class="space-y-1.5 text-xs text-slate-700"></ul>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Add / Edit Concept Modal -->
+  <div id="concept-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center px-4" onclick="closeConceptModal()">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="concept-modal-title" class="text-sm font-bold text-slate-900">Add New Business Concept</h3>
+        <button onclick="closeConceptModal()" class="text-xs text-slate-400 hover:text-slate-700 px-2 py-1 rounded bg-slate-100">ESC</button>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Concept Label *</label>
+          <input id="cm-label" type="text" placeholder="e.g., Green Mortgage Loan"
+                 class="w-full px-3 py-2 rounded-lg border border-slate-300 outline-none focus:border-blue-500 text-sm" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Business Description</label>
+          <textarea id="cm-desc" rows="3" placeholder="Plain-English definition for business users..."
+                    class="w-full px-3 py-2 rounded-lg border border-slate-300 outline-none focus:border-blue-500 text-sm"></textarea>
+        </div>
+        <div id="cm-parent-wrapper">
+          <label class="block font-semibold text-slate-700 mb-1">Parent Concept (Optional)</label>
+          <select id="cm-parent" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white outline-none focus:border-blue-500 text-sm"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Steward / Author</label>
+          <input id="cm-author" type="text" value="Business Steward"
+                 class="w-full px-3 py-2 rounded-lg border border-slate-300 outline-none focus:border-blue-500 text-sm" />
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+        <button onclick="closeConceptModal()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-semibold hover:bg-slate-100">Cancel</button>
+        <button id="cm-submit-btn" onclick="submitConceptModal()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Save as Draft</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search & Filter Popup Modal -->
+  <div id="search-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-start justify-center pt-16 px-4" onclick="closeSearchModal()">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden" onclick="event.stopPropagation()">
+      <div class="p-4 border-b border-slate-200 flex items-center gap-3">
+        <input id="search-input" type="text" oninput="runSearchAndFilter()"
+               onkeydown="if(event.key==='Enter'){applyFilterToGraphView();}"
+               placeholder="Search & filter graph by label, table, property, or description..."
+               class="flex-1 text-sm outline-none text-slate-800 placeholder-slate-400" />
+        <button onclick="applyFilterToGraphView()" class="text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg transition">Apply to Graph</button>
+        <button onclick="closeSearchModal()" class="text-xs text-slate-400 hover:text-slate-700 px-2 py-1.5 rounded bg-slate-100">ESC</button>
+      </div>
+
+      <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-2 flex-wrap text-xs">
+        <span class="font-semibold text-slate-500 mr-1">Filter:</span>
+        <label class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-full cursor-pointer">
+          <input type="checkbox" id="flt-concepts" checked onchange="runSearchAndFilter()" class="accent-blue-600" />
+          <span>Concepts</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-full cursor-pointer">
+          <input type="checkbox" id="flt-objprops" checked onchange="runSearchAndFilter()" class="accent-indigo-600" />
+          <span>Object Properties</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-full cursor-pointer">
+          <input type="checkbox" id="flt-dataprops" checked onchange="runSearchAndFilter()" class="accent-amber-600" />
+          <span>Data Properties</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-full cursor-pointer">
+          <input type="checkbox" id="flt-tables" onchange="runSearchAndFilter()" class="accent-slate-700" />
+          <span>Has Tables</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-full cursor-pointer">
+          <input type="checkbox" id="flt-sql" onchange="runSearchAndFilter()" class="accent-emerald-600" />
+          <span>Has NL/SQL</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full cursor-pointer text-amber-800">
+          <input type="checkbox" id="flt-pending" onchange="runSearchAndFilter()" class="accent-amber-600" />
+          <span>Pending Approval</span>
+        </label>
+        <button onclick="clearAllFilters()" class="ml-auto text-[11px] text-slate-500 hover:text-blue-600 font-semibold">Reset</button>
+      </div>
+
+      <div id="search-results" class="max-h-96 overflow-y-auto divide-y divide-slate-100 p-2"></div>
+    </div>
+  </div>
+
+  <script>
+    let graphData = null;
+    let selectedId = null;
+    let conceptModalMode = 'create';
+    let editingItemKey = null; // e.g., "tables:tbl_1234"
+    const collapsedIds = new Set();
+
+    // --- Graph Zoom State & Controls ---
+    let currentZoom = 1.0;
+    const MIN_ZOOM = 0.25;
+    const MAX_ZOOM = 2.0;
+    const ZOOM_STEP = 0.15;
+
+    function applyZoom(newZoom) {
+      currentZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(newZoom * 100) / 100));
+      const graphEl = document.getElementById('graph-container');
+      const labelEl = document.getElementById('zoom-label');
+      if (graphEl) graphEl.style.transform = `scale(${currentZoom})`;
+      if (labelEl) labelEl.textContent = `${Math.round(currentZoom * 100)}%`;
+    }
+    function zoomIn() { applyZoom(currentZoom + ZOOM_STEP); }
+    function zoomOut() { applyZoom(currentZoom - ZOOM_STEP); }
+    function resetZoom() { applyZoom(1.0); }
+    function fitGraphToView() {
+      const scrollEl = document.getElementById('canvas-scroll');
+      const graphEl = document.getElementById('graph-container');
+      if (!scrollEl || !graphEl) return;
+      const prevTransform = graphEl.style.transform;
+      graphEl.style.transform = 'scale(1)';
+      const contentW = graphEl.scrollWidth;
+      const contentH = graphEl.scrollHeight;
+      graphEl.style.transform = prevTransform;
+      const availW = scrollEl.clientWidth - 64;
+      const availH = scrollEl.clientHeight - 64;
+      if (contentW > 0 && contentH > 0) {
+        applyZoom(Math.min(1.0, availW / contentW, availH / contentH));
+        scrollEl.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+      }
+    }
+
+    const filterState = {
+      query: '',
+      showConcepts: true,
+      showObjProps: true,
+      showDataProps: true,
+      onlyTables: false,
+      onlySql: false,
+      onlyPending: false
+    };
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeRegex(str) {
+      return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('error-banner');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function clearError() {
+      document.getElementById('error-banner').classList.add('hidden');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast-banner');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3000);
+    }
+
+    function countNodePending(node) {
+      let count = node.approval_status !== 'Approved' ? 1 : 0;
+      for (const list of [node.table_items || [], node.nl2sql_items || [], node.rule_items || []]) {
+        count += list.filter(i => i.status !== 'Approved').length;
+      }
+      return count;
+    }
+
+    function updatePendingHeaderBadge() {
+      if (!graphData) return;
+      const totalPending = (graphData.flat_concepts || []).reduce((acc, n) => acc + countNodePending(n), 0);
+      const btn = document.getElementById('btn-pending-filter');
+      const lbl = document.getElementById('pending-total-label');
+      if (totalPending > 0) {
+        lbl.textContent = `${totalPending} Pending`;
+        btn.classList.remove('hidden');
+      } else {
+        btn.classList.add('hidden');
+      }
+    }
+
+    function togglePendingFilter() {
+      const cb = document.getElementById('flt-pending');
+      cb.checked = !cb.checked;
+      syncFilterStateFromInputs();
+      renderGraph();
+      renderList();
+      updateFilterBanner();
+    }
+
+    async function loadOntology() {
+      try {
+        clearError();
+        const res = await fetch('/api/graph');
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        graphData = await res.json();
+        applyGraphData();
+      } catch (err) {
+        showError(`Failed to load /api/graph — ${err.message}`);
+      }
+    }
+
+    // --- Sidebar Visibility Toggle ---
+    let sidebarVisible = true;
+    function toggleSidebar(forceState = null) {
+      sidebarVisible = forceState !== null ? Boolean(forceState) : !sidebarVisible;
+      document.getElementById('inspector').classList.toggle('hidden', !sidebarVisible);
+      document.getElementById('floating-show-sidebar').classList.toggle('hidden', sidebarVisible);
+      document.getElementById('btn-toggle-sidebar').textContent = sidebarVisible ? 'Hide Sidebar' : 'Show Sidebar';
+    }
+
+    // --- Multi-File Upload Handler (Separate TTL/OWL and Apache Ossie) ---
+    async function handleMultiFileUpload(event, endpoint, formatLabel) {
+      const files = Array.from(event.target.files || []);
+      if (files.length === 0) return;
+
+      const formData = new FormData();
+      for (const f of files) {
+        formData.append('files', f);
+      }
+
+      try {
+        clearError();
+        const res = await fetch(endpoint, { method: 'POST', body: formData });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Upload failed.');
+        }
+        graphData = await res.json();
+        selectedId = null;
+        collapsedIds.clear();
+        clearAllFilters(false);
+        applyGraphData();
+        showToast(`Loaded ${files.length} ${formatLabel} file${files.length === 1 ? '' : 's'} (${graphData.total_concepts} concepts).`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    function applyGraphData(keepSelectionId = null) {
+      document.getElementById('ontology-title').textContent = graphData.ontology_name;
+      updatePendingHeaderBadge();
+      renderGraph();
+      renderList();
+      renderPropertiesView();
+      updateFilterBanner();
+
+      const targetId = keepSelectionId || selectedId;
+      const existing = targetId ? graphData.flat_concepts.find(n => n.id === targetId) : null;
+      if (existing) {
+        selectNode(existing);
+      } else if (graphData.roots && graphData.roots.length > 0) {
+        selectNode(graphData.roots[0]);
+      } else {
+        showError('Graph loaded successfully, but 0 root concepts were found in the file.');
+      }
+    }
+
+    // --- Governance API Actions: Concepts ---
+    function openConceptModal(mode) {
+      conceptModalMode = mode;
+      const modal = document.getElementById('concept-modal');
+      const titleEl = document.getElementById('concept-modal-title');
+      const labelEl = document.getElementById('cm-label');
+      const descEl = document.getElementById('cm-desc');
+      const parentWrap = document.getElementById('cm-parent-wrapper');
+      const parentSel = document.getElementById('cm-parent');
+      const submitBtn = document.getElementById('cm-submit-btn');
+
+      // Populate parent dropdown
+      const concepts = graphData ? graphData.flat_concepts : [];
+      parentSel.innerHTML = '<option value="">— Root Level Concept —</option>' +
+        concepts.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('');
+
+      if (mode === 'edit') {
+        const current = concepts.find(n => n.id === selectedId);
+        if (!current) return;
+        titleEl.textContent = `Edit Concept: ${current.label}`;
+        labelEl.value = current.label;
+        descEl.value = current.description === 'No business description provided.' ? '' : current.description;
+        parentWrap.classList.add('hidden');
+        submitBtn.textContent = 'Update (Marks Draft)';
+      } else {
+        titleEl.textContent = mode === 'child' ? 'Add Child Business Concept' : 'Add New Business Concept';
+        labelEl.value = '';
+        descEl.value = '';
+        parentWrap.classList.remove('hidden');
+        parentSel.value = (mode === 'child' && selectedId) ? selectedId : '';
+        submitBtn.textContent = 'Create Draft Concept';
+      }
+
+      modal.classList.remove('hidden');
+      labelEl.focus();
+    }
+
+    function closeConceptModal() {
+      document.getElementById('concept-modal').classList.add('hidden');
+    }
+
+    async function submitConceptModal() {
+      const label = document.getElementById('cm-label').value.trim();
+      const description = document.getElementById('cm-desc').value.trim();
+      const author = document.getElementById('cm-author').value.trim() || 'Business Steward';
+      const parent_id = document.getElementById('cm-parent').value || null;
+
+      if (!label) {
+        alert('Concept label is required.');
+        return;
+      }
+
+      try {
+        clearError();
+        let res;
+        if (conceptModalMode === 'edit') {
+          res = await fetch(`/api/concepts/${encodeURIComponent(selectedId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ label, description, author })
+          });
+        } else {
+          res = await fetch('/api/concepts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ label, description, parent_id, author })
+          });
+        }
+        if (!res.ok) throw new Error((await res.json()).detail || 'Request failed');
+        const prevIds = new Set((graphData.flat_concepts || []).map(n => n.id));
+        graphData = await res.json();
+        closeConceptModal();
+
+        let nextSelect = selectedId;
+        if (conceptModalMode !== 'edit') {
+          const added = graphData.flat_concepts.find(n => !prevIds.has(n.id));
+          if (added) nextSelect = added.id;
+        }
+        applyGraphData(nextSelect);
+        showToast(conceptModalMode === 'edit' ? `Updated "${label}" (Pending Approval).` : `Added "${label}" as Draft.`);
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function approveSelectedConcept(approveItems) {
+      if (!selectedId) return;
+      try {
+        clearError();
+        const res = await fetch(`/api/concepts/${encodeURIComponent(selectedId)}/approve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approver: 'Data Governance Lead', approve_items: approveItems })
+        });
+        if (!res.ok) throw new Error((await res.json()).detail || 'Approval failed');
+        graphData = await res.json();
+        applyGraphData(selectedId);
+        showToast(approveItems ? 'Approved concept and all pending items.' : 'Concept approved.');
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    // --- Governance API Actions: Tables / NL-SQL / Business Rules ---
+    function toggleAddForm(category, forceShow = null) {
+      const form = document.getElementById(`add-form-${category}`);
+      const show = forceShow !== null ? forceShow : form.classList.contains('hidden');
+      form.classList.toggle('hidden', !show);
+      if (show) {
+        const input = document.getElementById(`add-input-${category}`);
+        input.value = '';
+        input.focus();
+      }
+    }
+
+    async function submitNewItem(category) {
+      const input = document.getElementById(`add-input-${category}`);
+      const value = input.value.trim();
+      if (!value || !selectedId) return;
+      try {
+        clearError();
+        const res = await fetch(`/api/concepts/${encodeURIComponent(selectedId)}/items/${category}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value, author: 'Business Steward' })
+        });
+        if (!res.ok) throw new Error((await res.json()).detail || 'Failed to add item');
+        graphData = await res.json();
+        toggleAddForm(category, false);
+        applyGraphData(selectedId);
+        showToast('Item added as Draft (pending approval).');
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    function startEditItem(category, itemId) {
+      editingItemKey = `${category}:${itemId}`;
+      const node = graphData.flat_concepts.find(n => n.id === selectedId);
+      if (node) selectNode(node);
+    }
+
+    function cancelEditItem() {
+      editingItemKey = null;
+      const node = graphData.flat_concepts.find(n => n.id === selectedId);
+      if (node) selectNode(node);
+    }
+
+    async function saveEditItem(category, itemId) {
+      const input = document.getElementById(`edit-input-${category}-${itemId}`);
+      const value = input ? input.value.trim() : '';
+      if (!value || !selectedId) return;
+      try {
+        clearError();
+        const res = await fetch(`/api/concepts/${encodeURIComponent(selectedId)}/items/${category}/${encodeURIComponent(itemId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value, author: 'Business Steward' })
+        });
+        if (!res.ok) throw new Error((await res.json()).detail || 'Failed to update item');
+        editingItemKey = null;
+        graphData = await res.json();
+        applyGraphData(selectedId);
+        showToast('Item updated and marked Draft for re-approval.');
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function approveItem(category, itemId) {
+      if (!selectedId) return;
+      try {
+        clearError();
+        const res = await fetch(`/api/concepts/${encodeURIComponent(selectedId)}/items/${category}/${encodeURIComponent(itemId)}/approve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approver: 'Data Governance Lead' })
+        });
+        if (!res.ok) throw new Error((await res.json()).detail || 'Failed to approve item');
+        graphData = await res.json();
+        applyGraphData(selectedId);
+        showToast('Item approved.');
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function deleteItem(category, itemId) {
+      if (!selectedId) return;
+      try {
+        clearError();
+        const res = await fetch(`/api/concepts/${encodeURIComponent(selectedId)}/items/${category}/${encodeURIComponent(itemId)}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) throw new Error((await res.json()).detail || 'Failed to delete item');
+        graphData = await res.json();
+        applyGraphData(selectedId);
+        showToast('Item removed.');
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    // --- Relevance Ranking Engine ---
+    function scoreTextField(text, q, exactPts, prefixPts, wordPts, substrPts) {
+      const val = (text || '').toLowerCase().trim();
+      if (!val || !q) return 0;
+      if (val === q) return exactPts;
+      if (val.startsWith(q)) return prefixPts + Math.max(0, 5 - (val.length - q.length) * 0.15);
+      const wordRe = new RegExp(`\\b${escapeRegex(q)}`, 'i');
+      if (wordRe.test(val)) return wordPts + Math.max(0, 4 - val.indexOf(q) * 0.05);
+      const idx = val.indexOf(q);
+      if (idx !== -1) return substrPts + Math.max(0, 3 - idx * 0.03);
+      return 0;
+    }
+
+    function scoreConceptMatch(node, q) {
+      if (!q) return { score: 1, reason: '' };
+      const labelScore = Math.max(
+        scoreTextField(node.label, q, 100, 88, 76, 62),
+        scoreTextField(node.id, q, 96, 84, 72, 58)
+      );
+      if (labelScore > 0) {
+        const reason = labelScore >= 96 ? 'Exact Label' : (labelScore >= 84 ? 'Label Prefix' : 'Label Match');
+        return { score: labelScore, reason };
+      }
+      const tableScore = Math.max(0, ...(node.tables || []).map(t => scoreTextField(t, q, 52, 48, 44, 40)));
+      const propScore = Math.max(0, ...(node.properties || []).map(p => scoreTextField(`${p.label} ${p.target}`, q, 50, 46, 42, 38)));
+      if (tableScore > 0 || propScore > 0) {
+        return tableScore >= propScore
+          ? { score: tableScore, reason: 'Table Match' }
+          : { score: propScore, reason: 'Property Match' };
+      }
+      const descScore = scoreTextField(node.description, q, 34, 30, 26, 20);
+      if (descScore > 0) return { score: descScore, reason: 'Description' };
+      const ownText = (node.own_descriptions || []).join(' ');
+      const ownScore = scoreTextField(ownText, q, 22, 19, 16, 13);
+      if (ownScore > 0) return { score: ownScore, reason: 'Own Description' };
+      const inhText = (node.inherited_descriptions || []).map(g => `${g.ancestor_label} ${g.descriptions.join(' ')}`).join(' ');
+      const extraText = [...(node.business_rules || []), ...(node.nl2sql_examples || []), inhText].join(' ');
+      const extraScore = scoreTextField(extraText, q, 15, 13, 11, 8);
+      if (extraScore > 0) return { score: extraScore, reason: 'Inherited / Rules' };
+      return { score: 0, reason: '' };
+    }
+
+    function scorePropertyMatch(prop, q) {
+      if (!q) return { score: 1, reason: '' };
+      const labelScore = scoreTextField(prop.label, q, 100, 88, 76, 62);
+      if (labelScore > 0) return { score: labelScore, reason: labelScore >= 96 ? 'Exact Label' : 'Label Match' };
+      const domRangeScore = scoreTextField(`${prop.domain} ${prop.range}`, q, 50, 45, 40, 35);
+      if (domRangeScore > 0) return { score: domRangeScore, reason: 'Domain / Range' };
+      const descScore = scoreTextField(prop.description, q, 30, 26, 22, 16);
+      if (descScore > 0) return { score: descScore, reason: 'Description' };
+      return { score: 0, reason: '' };
+    }
+
+    function isGraphFilterActive() {
+      return Boolean(filterState.query || filterState.onlyTables || filterState.onlySql || filterState.onlyPending);
+    }
+
+    function passesConceptCheckboxes(node) {
+      if (filterState.onlyTables && node.kpis.tables_views === 0) return false;
+      if (filterState.onlySql && node.kpis.nl2sql_examples === 0) return false;
+      if (filterState.onlyPending && countNodePending(node) === 0) return false;
+      return true;
+    }
+
+    function buildFilteredTree(nodes) {
+      const q = filterState.query;
+      const results = [];
+      for (const node of nodes) {
+        const childMatches = buildFilteredTree(node.children || []);
+        const checkboxOk = passesConceptCheckboxes(node);
+        const matchInfo = checkboxOk ? scoreConceptMatch(node, q) : { score: 0, reason: '' };
+        const isDirectMatch = checkboxOk && matchInfo.score > 0;
+        if (isDirectMatch || childMatches.length > 0) {
+          const maxChildScore = childMatches.reduce((acc, c) => Math.max(acc, c._sortScore), 0);
+          results.push({
+            ...node,
+            children: childMatches,
+            _isDirectMatch: isDirectMatch,
+            _matchReason: matchInfo.reason,
+            _matchScore: matchInfo.score,
+            _sortScore: Math.max(matchInfo.score, maxChildScore)
+          });
+        }
+      }
+      results.sort((a, b) => (b._sortScore - a._sortScore) || a.label.localeCompare(b.label));
+      return results;
+    }
+
+    function syncFilterStateFromInputs() {
+      filterState.query = document.getElementById('search-input').value.trim().toLowerCase();
+      filterState.showConcepts = document.getElementById('flt-concepts').checked;
+      filterState.showObjProps = document.getElementById('flt-objprops').checked;
+      filterState.showDataProps = document.getElementById('flt-dataprops').checked;
+      filterState.onlyTables = document.getElementById('flt-tables').checked;
+      filterState.onlySql = document.getElementById('flt-sql').checked;
+      filterState.onlyPending = document.getElementById('flt-pending').checked;
+    }
+
+    function openSearchModal() {
+      document.getElementById('search-modal').classList.remove('hidden');
+      const input = document.getElementById('search-input');
+      input.focus();
+      input.select();
+      runSearchAndFilter();
+    }
+
+    function closeSearchModal() {
+      document.getElementById('search-modal').classList.add('hidden');
+    }
+
+    function applyFilterToGraphView() {
+      syncFilterStateFromInputs();
+      closeSearchModal();
+      renderGraph();
+      renderList();
+      renderPropertiesView();
+      updateFilterBanner();
+    }
+
+    function clearAllFilters(reRender = true) {
+      document.getElementById('search-input').value = '';
+      document.getElementById('flt-concepts').checked = true;
+      document.getElementById('flt-objprops').checked = true;
+      document.getElementById('flt-dataprops').checked = true;
+      document.getElementById('flt-tables').checked = false;
+      document.getElementById('flt-sql').checked = false;
+      document.getElementById('flt-pending').checked = false;
+      syncFilterStateFromInputs();
+      if (reRender && graphData) {
+        renderGraph();
+        renderList();
+        renderPropertiesView();
+        updateFilterBanner();
+        if (!document.getElementById('search-modal').classList.contains('hidden')) {
+          runSearchAndFilter();
+        }
+      }
+    }
+
+    function updateFilterBanner() {
+      const bar = document.getElementById('active-filter-bar');
+      const summary = document.getElementById('active-filter-summary');
+      const countBadge = document.getElementById('filter-count-badge');
+
+      if (!graphData || !isGraphFilterActive()) {
+        bar.classList.add('hidden');
+        countBadge.classList.add('hidden');
+        return;
+      }
+
+      const matchingConcepts = (graphData.flat_concepts || []).filter(n =>
+        passesConceptCheckboxes(n) && scoreConceptMatch(n, filterState.query).score > 0
+      );
+
+      const parts = [];
+      if (filterState.query) parts.push(`Query: "${filterState.query}"`);
+      if (filterState.onlyTables) parts.push('Has Tables');
+      if (filterState.onlySql) parts.push('Has NL/SQL');
+      if (filterState.onlyPending) parts.push('Pending Approval');
+
+      summary.textContent = `${parts.join(' • ')} — ${matchingConcepts.length} matching concept${matchingConcepts.length === 1 ? '' : 's'}`;
+      bar.classList.remove('hidden');
+      countBadge.textContent = matchingConcepts.length;
+      countBadge.classList.remove('hidden');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openSearchModal();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      } else if (e.key === 'Escape') {
+        closeSearchModal();
+        closeConceptModal();
+      }
+    });
+
+    function runSearchAndFilter() {
+      if (!graphData) return;
+      syncFilterStateFromInputs();
+      renderGraph();
+      renderList();
+      renderPropertiesView();
+      updateFilterBanner();
+
+      const q = filterState.query;
+      const results = [];
+
+      if (filterState.showConcepts) {
+        for (const n of graphData.flat_concepts || []) {
+          if (!passesConceptCheckboxes(n)) continue;
+          const match = scoreConceptMatch(n, q);
+          if (match.score > 0) {
+            results.push({ type: 'Concept', badge: 'bg-blue-50 text-blue-700', score: match.score, reason: match.reason, label: n.label, item: n });
+          }
+        }
+      }
+
+      if (filterState.showObjProps && !filterState.onlyTables && !filterState.onlySql && !filterState.onlyPending) {
+        for (const p of graphData.object_properties || []) {
+          const match = scorePropertyMatch(p, q);
+          if (match.score > 0) {
+            results.push({ type: 'Object Property', badge: 'bg-indigo-50 text-indigo-700', score: match.score, reason: match.reason, label: p.label, item: p });
+          }
+        }
+      }
+
+      if (filterState.showDataProps && !filterState.onlyTables && !filterState.onlySql && !filterState.onlyPending) {
+        for (const p of graphData.data_properties || []) {
+          const match = scorePropertyMatch(p, q);
+          if (match.score > 0) {
+            results.push({ type: 'Data Property', badge: 'bg-amber-50 text-amber-700', score: match.score, reason: match.reason, label: p.label, item: p });
+          }
+        }
+      }
+
+      results.sort((a, b) => (b.score - a.score) || a.label.localeCompare(b.label));
+
+      const container = document.getElementById('search-results');
+      if (results.length === 0) {
+        container.innerHTML = '<div class="p-6 text-center text-xs text-slate-400">No matching concepts or properties found.</div>';
+        return;
+      }
+
+      container.innerHTML = results.slice(0, 60).map(r => {
+        const reasonPill = r.reason ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(r.reason)}</span>` : '';
+        if (r.type === 'Concept') {
+          const pending = countNodePending(r.item);
+          const pendingTag = pending > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">${pending} Draft</span>` : '';
+          return `
+            <div onclick='jumpToConcept("${escapeHtml(r.item.id)}")' class="p-3 hover:bg-slate-50 rounded-lg cursor-pointer flex items-center justify-between">
+              <div class="min-w-0 pr-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${r.badge}">${r.type}</span>
+                  <span class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(r.item.label)}</span>
+                  ${reasonPill}
+                  ${pendingTag}
+                </div>
+                <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(r.item.description)}</p>
+              </div>
+              <span class="text-[11px] text-slate-400 shrink-0">${r.item.kpis.tables_views} Tables</span>
+            </div>`;
+        }
+        return `
+          <div onclick='jumpToProperties()' class="p-3 hover:bg-slate-50 rounded-lg cursor-pointer">
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${r.badge}">${r.type}</span>
+              <span class="text-sm font-semibold text-slate-900">${escapeHtml(r.item.label)}</span>
+              ${reasonPill}
+              <span class="text-xs text-slate-400 ml-auto">${escapeHtml(r.item.domain)} → ${escapeHtml(r.item.range)}</span>
+            </div>
+            <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(r.item.description)}</p>
+          </div>`;
+      }).join('');
+    }
+
+    function jumpToConcept(id) {
+      closeSearchModal();
+      collapsedIds.clear();
+      switchView('graph');
+      selectNodeById(id);
+    }
+
+    function jumpToProperties() {
+      closeSearchModal();
+      switchView('properties');
+    }
+
+    function toggleCollapse(event, nodeId) {
+      event.stopPropagation();
+      if (collapsedIds.has(nodeId)) collapsedIds.delete(nodeId);
+      else collapsedIds.add(nodeId);
+      renderGraph();
+    }
+
+    function expandAll() { collapsedIds.clear(); renderGraph(); }
+    function collapseAll() {
+      const collectParents = (nodes) => {
+        for (const n of nodes) {
+          if (n.children && n.children.length > 0) {
+            collapsedIds.add(n.id);
+            collectParents(n.children);
+          }
+        }
+      };
+      if (graphData) collectParents(graphData.roots);
+      renderGraph();
+    }
+
+    function createCardHTML(node, filterActive) {
+      const isSelected = node.id === selectedId;
+      const hasChildren = node.children && node.children.length > 0;
+      const isCollapsed = !filterActive && collapsedIds.has(node.id);
+      const isContextOnly = filterActive && !node._isDirectMatch;
+      const pending = countNodePending(node);
+
+      let borderClass = 'border-slate-200 hover:border-blue-400';
+      if (isSelected) borderClass = 'border-blue-600 ring-2 ring-blue-100';
+      else if (filterActive && node._isDirectMatch) borderClass = 'border-blue-500 ring-2 ring-blue-50';
+      else if (isContextOnly) borderClass = 'border-dashed border-slate-300 opacity-65 hover:opacity-100';
+      else if (pending > 0) borderClass = 'border-amber-300 hover:border-amber-500';
+
+      const statusBadge = node.approval_status !== 'Approved'
+        ? `<span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Draft</span>`
+        : (pending > 0
+            ? `<span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">${pending} Pending</span>`
+            : `<span class="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">Approved</span>`);
+
+      const matchTag = filterActive
+        ? (node._isDirectMatch && node._matchReason
+            ? `<span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">${escapeHtml(node._matchReason)}</span>`
+            : (isContextOnly ? `<span class="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Parent Context</span>` : ''))
+        : '';
+
+      const collapseBtn = hasChildren
+        ? `<button onclick='toggleCollapse(event, "${escapeHtml(node.id)}")'
+                   title="${isCollapsed ? 'Expand' : 'Collapse'} child tiles"
+                   class="ml-2 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-700 text-[10px] font-bold transition">
+             ${isCollapsed ? `+ ${node.children.length}` : '−'}
+           </button>`
+        : `<span class="text-[10px] bg-slate-50 text-slate-400 px-1.5 py-0.5 rounded">0</span>`;
+
+      return `
+        <div onclick='selectNodeById("${escapeHtml(node.id)}")'
+             class="cursor-pointer bg-white rounded-xl border-2 ${borderClass} shadow-sm w-64 p-4 transition-all text-left">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold uppercase tracking-wide text-slate-900 truncate">${escapeHtml(node.label)}</span>
+            ${collapseBtn}
+          </div>
+          <div class="flex items-center gap-1.5 mb-1.5 flex-wrap">
+            ${statusBadge}
+            ${matchTag}
+          </div>
+          <p class="text-[11px] text-slate-500 line-clamp-2 mb-3 h-8">${escapeHtml(node.description)}</p>
+          <div class="grid grid-cols-2 gap-2 text-center">
+            <div class="bg-slate-100 rounded-md py-1.5 px-1">
+              <div class="text-sm font-bold text-slate-800">${node.kpis.tables_views}</div>
+              <div class="text-[9px] font-semibold text-slate-500 uppercase">Tables / Views</div>
+            </div>
+            <div class="bg-emerald-50 rounded-md py-1.5 px-1">
+              <div class="text-sm font-bold text-emerald-700">${node.kpis.nl2sql_examples}</div>
+              <div class="text-[9px] font-semibold text-emerald-600 uppercase">NL/SQL Examples</div>
+            </div>
+            <div class="bg-purple-50 rounded-md py-1.5 px-1">
+              <div class="text-sm font-bold text-purple-700">${node.kpis.relevant_docs}</div>
+              <div class="text-[9px] font-semibold text-purple-600 uppercase">Relevant Docs</div>
+            </div>
+            <div class="bg-sky-50 rounded-md py-1.5 px-1">
+              <div class="text-sm font-bold text-sky-700">${node.kpis.business_rules}</div>
+              <div class="text-[9px] font-semibold text-sky-600 uppercase">Business Rules</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildTreeHTML(nodes, filterActive) {
+      if (!nodes || nodes.length === 0) return '';
+      let html = '<ul>';
+      for (const node of nodes) {
+        const childrenHTML = (!filterActive && collapsedIds.has(node.id)) ? '' : buildTreeHTML(node.children, filterActive);
+        html += `<li>${createCardHTML(node, filterActive)}${childrenHTML}</li>`;
+      }
+      html += '</ul>';
+      return html;
+    }
+
+    function renderGraph() {
+      const container = document.getElementById('graph-container');
+      const filterActive = isGraphFilterActive();
+      const rootsToRender = filterActive ? buildFilteredTree(graphData.roots) : graphData.roots;
+      if (!rootsToRender || rootsToRender.length === 0) {
+        container.innerHTML = `
+          <div class="mt-20 text-center bg-white border border-slate-200 rounded-xl p-8 shadow-sm max-w-md">
+            <p class="text-sm font-semibold text-slate-700">No concepts in Graph View match the current filter.</p>
+            <button onclick="clearAllFilters()" class="mt-3 px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">Clear Filter</button>
+          </div>`;
+        return;
+      }
+      container.innerHTML = buildTreeHTML(rootsToRender, filterActive);
+    }
+
+    function renderList() {
+      const container = document.getElementById('list-container');
+      const filterActive = isGraphFilterActive();
+      const q = filterState.query;
+
+      let concepts = (graphData.flat_concepts || []).map(n => {
+        const ok = passesConceptCheckboxes(n);
+        const match = ok ? scoreConceptMatch(n, q) : { score: 0, reason: '' };
+        return { node: n, score: match.score, reason: match.reason };
+      });
+
+      if (filterActive) {
+        concepts = concepts.filter(c => c.score > 0).sort((a, b) => (b.score - a.score) || a.node.label.localeCompare(b.node.label));
+      }
+
+      if (concepts.length === 0) {
+        container.innerHTML = '<div class="text-center text-sm text-slate-400 mt-16">No concepts match the active filter.</div>';
+        return;
+      }
+
+      container.innerHTML = concepts.map(({ node: n, reason }) => {
+        const pending = countNodePending(n);
+        const statusPill = n.approval_status !== 'Approved'
+          ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Draft</span>'
+          : (pending > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">${pending} Pending</span>` : '');
+        return `
+        <div onclick='selectNodeById("${escapeHtml(n.id)}")'
+             class="cursor-pointer bg-white p-4 rounded-xl border border-slate-200 hover:border-blue-400 flex items-center justify-between shadow-sm">
+          <div class="min-w-0 pr-3">
+            <div class="flex items-center gap-2">
+              <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(n.label)}</h3>
+              ${statusPill}
+              ${reason ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">${escapeHtml(reason)}</span>` : ''}
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(n.description)}</p>
+          </div>
+          <div class="flex gap-2 text-xs shrink-0 ml-4">
+            <span class="bg-slate-100 px-2 py-1 rounded font-medium">${n.kpis.tables_views} Tables</span>
+            <span class="bg-emerald-50 text-emerald-700 px-2 py-1 rounded font-medium">${n.kpis.nl2sql_examples} SQL</span>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderPropertiesView() {
+      const q = filterState.query;
+      const rankProps = (list) => {
+        if (!q) return list;
+        return list
+          .map(p => ({ prop: p, match: scorePropertyMatch(p, q) }))
+          .filter(x => x.match.score > 0)
+          .sort((a, b) => (b.match.score - a.match.score) || a.prop.label.localeCompare(b.prop.label))
+          .map(x => ({ ...x.prop, _reason: x.match.reason }));
+      };
+
+      const objProps = rankProps(graphData.object_properties || []);
+      const dataProps = rankProps(graphData.data_properties || []);
+
+      const renderCol = (title, colorClass, items) => `
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+            <h3 class="text-xs font-bold uppercase tracking-wider ${colorClass}">${title}</h3>
+            <span class="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200">${items.length}</span>
+          </div>
+          <div class="divide-y divide-slate-100 max-h-[70vh] overflow-y-auto">
+            ${items.length ? items.map(p => `
+              <div class="p-3.5 hover:bg-slate-50">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-bold text-sm text-slate-900 truncate">${escapeHtml(p.label)}</span>
+                    ${p._reason ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(p._reason)}</span>` : ''}
+                  </div>
+                  <span class="text-[11px] font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded shrink-0">${escapeHtml(p.domain)} → ${escapeHtml(p.range)}</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-1">${escapeHtml(p.description)}</p>
+              </div>
+            `).join('') : '<div class="p-6 text-center text-xs text-slate-400 italic">No matching properties</div>'}
+          </div>
+        </div>
+      `;
+
+      document.getElementById('properties-container').innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          ${renderCol('Object Properties (Relationships)', 'text-indigo-700', objProps)}
+          ${renderCol('Data Properties (Attributes)', 'text-amber-700', dataProps)}
+        </div>
+      `;
+    }
+
+    function renderGovernedItemList(elId, category, items, cardBgClass) {
+      const el = document.getElementById(elId);
+      if (!items || items.length === 0) {
+        el.innerHTML = '<li class="text-slate-400 italic font-sans">None mapped — click + Add above</li>';
+        return;
+      }
+
+      el.innerHTML = items.map(item => {
+        const isEditing = editingItemKey === `${category}:${item.id}`;
+        const isDraft = item.status !== 'Approved';
+
+        if (isEditing) {
+          return `
+            <li class="bg-white p-2.5 rounded-lg border-2 border-blue-400 space-y-2 font-sans">
+              <textarea id="edit-input-${category}-${escapeHtml(item.id)}" rows="2"
+                        class="w-full px-2 py-1 text-xs border border-slate-300 rounded outline-none focus:border-blue-500">${escapeHtml(item.value)}</textarea>
+              <div class="flex justify-end gap-1.5">
+                <button onclick="cancelEditItem()" class="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700">Cancel</button>
+                <button onclick='saveEditItem("${category}", "${escapeHtml(item.id)}")' class="px-2.5 py-1 text-[11px] font-semibold bg-blue-600 text-white rounded hover:bg-blue-700">Save Draft</button>
+              </div>
+            </li>`;
+        }
+
+        const statusBadge = isDraft
+          ? `<span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Draft</span>`
+          : `<span class="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">Approved</span>`;
+
+        const approveBtn = isDraft
+          ? `<button onclick='approveItem("${category}", "${escapeHtml(item.id)}")' class="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200">Approve</button>`
+          : '';
+
+        return `
+          <li class="${cardBgClass} px-2.5 py-2 rounded-lg border space-y-1.5">
+            <div class="leading-snug break-words">${escapeHtml(item.value)}</div>
+            <div class="flex items-center justify-between gap-2 pt-1 border-t border-black/5 font-sans">
+              <div class="flex items-center gap-1.5">
+                ${statusBadge}
+                <span class="text-[10px] text-slate-400">${escapeHtml(item.approved_by || item.updated_by || '')}</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                ${approveBtn}
+                <button onclick='startEditItem("${category}", "${escapeHtml(item.id)}")' class="text-[10px] font-semibold text-slate-500 hover:text-blue-700">Edit</button>
+                <button onclick='deleteItem("${category}", "${escapeHtml(item.id)}")' class="text-[10px] font-semibold text-slate-400 hover:text-red-600">Delete</button>
+              </div>
+            </div>
+          </li>`;
+      }).join('');
+    }
+
+    function selectNodeById(id) {
+      const node = graphData.flat_concepts.find(n => n.id === id);
+      if (node) selectNode(node);
+    }
+
+    function selectNode(node) {
+      selectedId = node.id;
+      renderGraph();
+      document.getElementById('inspector-empty').classList.add('hidden');
+      document.getElementById('inspector-content').classList.remove('hidden');
+
+      document.getElementById('ins-title').textContent = node.label;
+      document.getElementById('ins-desc').textContent = node.description;
+      document.getElementById('ins-kpi-tables').textContent = node.kpis.tables_views;
+      document.getElementById('ins-kpi-sql').textContent = node.kpis.nl2sql_examples;
+
+      // Concept Governance Status & Buttons
+      const statusEl = document.getElementById('ins-concept-status');
+      const isConceptDraft = node.approval_status !== 'Approved';
+      statusEl.textContent = node.approval_status;
+      statusEl.className = isConceptDraft
+        ? 'text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800'
+        : 'text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+
+      const auditEl = document.getElementById('ins-audit');
+      auditEl.textContent = isConceptDraft
+        ? `Draft by ${node.updated_by || 'Business Steward'} • ${node.updated_at || ''}`
+        : `Approved by ${node.approved_by || 'Governance'} • ${node.approved_at || node.updated_at || ''}`;
+
+      const pendingTotal = countNodePending(node);
+      document.getElementById('btn-approve-concept').classList.toggle('hidden', !isConceptDraft);
+      document.getElementById('btn-approve-all').classList.toggle('hidden', !(pendingTotal > 1 || (!isConceptDraft && pendingTotal > 0)));
+
+      // Governed Lists
+      renderGovernedItemList('ins-tables', 'tables', node.table_items, 'bg-slate-50 text-slate-800 border-slate-200');
+      renderGovernedItemList('ins-sql', 'nl2sql', node.nl2sql_items, 'bg-emerald-50/50 text-slate-800 border-emerald-200');
+      renderGovernedItemList('ins-rules', 'rules', node.rule_items, 'bg-sky-50/50 text-slate-800 border-sky-200');
+
+      // Own & Inherited Descriptions
+      const ownList = node.own_descriptions || [];
+      const inheritedList = node.inherited_descriptions || [];
+      const totalGen = ownList.length + inheritedList.reduce((acc, g) => acc + (g.descriptions ? g.descriptions.length : 0), 0);
+      document.getElementById('ins-desc-count').textContent = `${totalGen} axioms`;
+
+      const ownEl = document.getElementById('ins-own-descs');
+      ownEl.innerHTML = ownList.length
+        ? ownList.map(d => `<li class="bg-white px-2.5 py-1.5 rounded border border-blue-100 leading-snug">${escapeHtml(d)}</li>`).join('')
+        : '<li class="text-slate-400 italic">No direct OWL axioms</li>';
+
+      const inhEl = document.getElementById('ins-inherited-descs');
+      inhEl.innerHTML = inheritedList.length
+        ? inheritedList.map(g => `
+            <div class="bg-white rounded-lg border border-slate-200 p-2.5">
+              <button onclick='selectNodeById("${escapeHtml(g.ancestor_id)}")'
+                      class="text-xs font-bold text-blue-700 hover:underline text-left mb-1 block">
+                ${escapeHtml(g.ancestor_label)}:
+              </button>
+              <p class="text-[11px] text-slate-600 leading-relaxed">${escapeHtml((g.descriptions || []).join(', '))}.</p>
+            </div>
+          `).join('')
+        : '<div class="text-slate-400 italic">No inherited descriptions</div>';
+
+      // OWL Properties
+      const objProps = (node.properties || []).filter(p => p.prop_type === 'Object Property');
+      const dataProps = (node.properties || []).filter(p => p.prop_type !== 'Object Property');
+      const renderPropList = (elId, props, badgeClass) => {
+        const el = document.getElementById(elId);
+        el.innerHTML = props.length
+          ? props.map(p => `<li class="${badgeClass} px-2.5 py-1.5 rounded border">
+              <span class="font-semibold">${escapeHtml(p.label)}</span> → <span class="font-mono">${escapeHtml(p.target)}</span>
+            </li>`).join('')
+          : '<li class="text-slate-400 italic">None directly attached</li>';
+      };
+      renderPropList('ins-obj-props', objProps, 'bg-indigo-50/60 border-indigo-100 text-indigo-900');
+      renderPropList('ins-data-props', dataProps, 'bg-amber-50/60 border-amber-100 text-amber-900');
+    }
+
+    function switchView(mode) {
+      document.getElementById('graph-container').classList.toggle('hidden', mode !== 'graph');
+      document.getElementById('zoom-controls').classList.toggle('hidden', mode !== 'graph');
+      document.getElementById('list-container').classList.toggle('hidden', mode !== 'list');
+      document.getElementById('properties-container').classList.toggle('hidden', mode !== 'properties');
+
+      const active = 'px-3 py-1.5 rounded-md bg-white shadow text-blue-700';
+      const inactive = 'px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900';
+      document.getElementById('btn-graph-view').className = mode === 'graph' ? active : inactive;
+      document.getElementById('btn-list-view').className = mode === 'list' ? active : inactive;
+      document.getElementById('btn-props-view').className = mode === 'properties' ? active : inactive;
+    }
+
+    // Ctrl + Mouse Wheel zoom on Graph Canvas
+    document.getElementById('canvas-scroll').addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      if (document.getElementById('graph-container').classList.contains('hidden')) return;
+      e.preventDefault();
+      if (e.deltaY < 0) zoomIn();
+      else zoomOut();
+    }, { passive: false });
+
+    // Ctrl + (+ / - / 0) keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (document.getElementById('graph-container').classList.contains('hidden')) return;
+      if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomIn(); }
+      else if (e.key === '-') { e.preventDefault(); zoomOut(); }
+      else if (e.key === '0') { e.preventDefault(); resetZoom(); }
+    });
+
+    loadOntology();
+  </script>
+</body>
+</html>

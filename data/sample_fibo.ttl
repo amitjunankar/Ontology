@@ -1,0 +1,73 @@
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix fibo-fbc: <https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/FinancialProductsAndServices/> .
+@prefix fibo-loan: <https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/> .
+@prefix biz:  <http://enterprise.bank.org/ontology/business-meta#> .
+
+# --- Custom Business Metadata Properties (Drives UI Badges & Inspector) ---
+biz:mappedTable a owl:AnnotationProperty .
+biz:nl2sqlExample a owl:AnnotationProperty .
+biz:relevantDoc a owl:AnnotationProperty .
+biz:businessRule a owl:AnnotationProperty .
+
+# --- Root Concept: Financial Product ---
+fibo-fbc:FinancialProduct a owl:Class ;
+    rdfs:label "Financial Product" ;
+    rdfs:comment "Core banking products offered to retail and corporate clients, governed under enterprise data standards." ;
+    biz:mappedTable "EDW_PROD_MASTER", "EDW_PROD_CATALOG_V" ;
+    biz:nl2sqlExample "Show total active financial products by business line" ;
+    biz:relevantDoc "Enterprise Product Taxonomy v2.4" ;
+    biz:businessRule "Every active product must have a unique Product_ID and valid regulatory classification." .
+
+# --- Child 1: Loan ---
+fibo-loan:Loan a owl:Class ;
+    rdfs:subClassOf fibo-fbc:FinancialProduct ;
+    rdfs:label "Loan" ;
+    rdfs:comment "Credit facility where a lender provides principal funds to a borrower under agreed repayment and interest terms." ;
+    biz:mappedTable "CORE_LOAN_MASTER", "LOAN_REPAYMENT_SCHED", "LOAN_COLLATERAL_LNK" ;
+    biz:nl2sqlExample "Calculate total outstanding principal for active loans", "List loans with LTV ratio above 80%" ;
+    biz:relevantDoc "Basel III Credit Risk Framework", "FIBO Loan Domain Spec" ;
+    biz:businessRule "Loan-to-Value (LTV) = Principal Balance / Appraised Collateral Value.", "Delinquency triggers at 30 days past due." .
+
+# --- Grandchild 1A: Mortgage Loan ---
+fibo-loan:MortgageLoan a owl:Class ;
+    rdfs:subClassOf fibo-loan:Loan ;
+    rdfs:label "Mortgage Loan" ;
+    rdfs:comment "Loan secured by real estate collateral, subject to residential or commercial property valuation rules." ;
+    biz:mappedTable "MTG_CONTRACT_FACT", "PROP_VALUATION_DIM" ;
+    biz:nl2sqlExample "Find average mortgage interest rate by region for Q4" ;
+    biz:relevantDoc "EU Mortgage Credit Directive (MCD)" ;
+    biz:businessRule "Requires registered lien on underlying real property." .
+
+# --- Grandchild 1B: Commercial Loan ---
+fibo-loan:CommercialLoan a owl:Class ;
+    rdfs:subClassOf fibo-loan:Loan ;
+    rdfs:label "Commercial Loan" ;
+    rdfs:comment "Debt-based funding arrangement between a business entity and the bank for working capital or capital expenditure." ;
+    biz:mappedTable "CORP_FACILITY_FACT", "BORROWER_RATING_DIM" ;
+    biz:nl2sqlExample "Top 10 corporate borrowers by total credit exposure" ;
+    biz:relevantDoc "Corporate Credit Policy 2026" ;
+    biz:businessRule "Requires annual audited financial statements and internal PD/LGD rating." .
+
+# --- Child 2: Deposit Account ---
+fibo-fbc:DepositAccount a owl:Class ;
+    rdfs:subClassOf fibo-fbc:FinancialProduct ;
+    rdfs:label "Deposit Account" ;
+    rdfs:comment "Customer account holding funds with the bank, allowing deposits and withdrawals under regulatory liquidity rules." ;
+    biz:mappedTable "DEP_ACCOUNT_MASTER", "DEP_DAILY_BALANCES" ;
+    biz:nl2sqlExample "Total retail deposit balances grouped by currency" ;
+    biz:relevantDoc "Liquidity Coverage Ratio (LCR) Guidelines" ;
+    biz:businessRule "Balances insured up to statutory deposit guarantee threshold." .
+
+# --- Object & Data Properties (Shown in Inspector) ---
+fibo-loan:hasCollateral a owl:ObjectProperty ;
+    rdfs:label "has collateral" ;
+    rdfs:domain fibo-loan:Loan ;
+    rdfs:range fibo-fbc:FinancialProduct .
+
+fibo-loan:hasPrincipalAmount a owl:DatatypeProperty ;
+    rdfs:label "has principal amount" ;
+    rdfs:domain fibo-loan:Loan ;
+    rdfs:range xsd:decimal .
